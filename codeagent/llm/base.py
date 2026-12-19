@@ -36,6 +36,7 @@ class BaseLLM(ABC):
         self.temperature = temperature
         self.max_tokens = max_tokens
         self.stats = LLMStats()
+        self.last_finish_reason: str | None = None  # e.g. 'stop' or 'length' (output was cut off)
 
     @abstractmethod
     def _chat(self, messages: list[dict], *, json_mode: bool, temperature: float) -> str:

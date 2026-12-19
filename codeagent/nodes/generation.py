@@ -7,7 +7,7 @@ from ..prompts import (
     ANALYZE_SYSTEM, CODE_SYSTEM, SECURE_ADDENDUM, TESTS_SYSTEM,
     analyze_user, code_user, tests_user,
 )
-from ..quality import test_names, validate_tests
+from ..quality import test_names, validate_code, validate_tests
 from ..state import AgentState
 
 
@@ -34,5 +34,18 @@ def generate_tests(state: AgentState, ctx: Context) -> dict:
 def generate_code(state: AgentState, ctx: Context) -> dict:
     spec = Spec.model_validate(state["spec"])
     system = CODE_SYSTEM + (SECURE_ADDENDUM if ctx.settings.secure_prompting else "")
-    code = ctx.llm.complete_code(system, code_user(spec, test_names(state["tests"])))
-    return {"code": code, "first_code": code}
+    names = test_names(state["tests"])
+    notes = list(state.get("notes", []))
+    code, problems = "", None
+    for _ in range(3):  # re-ask on empty / entrypoint-less replies without using a repair attempt
+        code = ctx.llm.complete_code(system, code_user(spec, names, code, problems))
+        if ctx.llm.last_finish_reason == "length":
+            note = "The model output was cut off (finish_reason=length): raise LLM_MAX_TOKENS."
+            if note not in notes:
+                notes.append(note)
+        problems = validate_code(code, spec.entrypoints)
+        if not problems:
+            break
+    if problems:
+        notes.append("Generated code still has problems: " + "; ".join(problems))
+    return {"code": code, "first_code": code, "notes": notes}

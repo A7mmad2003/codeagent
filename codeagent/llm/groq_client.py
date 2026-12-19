@@ -73,7 +73,9 @@ class GroqLLM(BaseLLM):
             if usage:
                 self.stats.prompt_tokens += usage.prompt_tokens or 0
                 self.stats.completion_tokens += usage.completion_tokens or 0
-            return response.choices[0].message.content or ""
+            choice = response.choices[0]
+            self.last_finish_reason = choice.finish_reason
+            return choice.message.content or ""
         raise LLMError("Groq retries exhausted")  # pragma: no cover
 
     @staticmethod

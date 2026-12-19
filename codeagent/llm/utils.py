@@ -5,8 +5,8 @@ import json
 import re
 
 _THINK = re.compile(r"<think>.*?</think>", re.S | re.I)
-_FENCE = re.compile(r"```[ \t]*([\w+-]*)[ \t]*\r?\n(.*?)```", re.S)
-_OPEN_FENCE = re.compile(r"```[ \t]*[\w+-]*[ \t]*\r?\n(.*)$", re.S)
+_FENCE = re.compile(r"```[ \t]*([\w+-]*)[^\r\n]*\r?\n(.*?)```", re.S)
+_OPEN_FENCE = re.compile(r"```[ \t]*[\w+-]*[^\r\n]*\r?\n(.*)$", re.S)
 
 
 def strip_reasoning(text: str) -> str:

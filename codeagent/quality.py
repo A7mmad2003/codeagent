@@ -107,3 +107,27 @@ def make_diff(old: str, new: str, name: str) -> str:
             fromfile=f"a/{name}", tofile=f"b/{name}",
         )
     )
+
+
+def validate_code(source: str, entrypoints: list[str]) -> list[str]:
+    """Cheap sanity check right after generation: an empty reply or missing entrypoints
+    is re-asked immediately instead of burning a verify + diagnose + fix cycle.
+    Syntax errors are NOT handled here: the repair loop deals with them deterministically."""
+    if not source.strip():
+        return ["the reply contained no code"]
+    try:
+        tree = ast.parse(source)
+    except SyntaxError:
+        return []
+    defined: set[str] = set()
+    for node in tree.body:
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+            defined.add(node.name)
+        elif isinstance(node, ast.Assign):
+            defined.update(t.id for t in node.targets if isinstance(t, ast.Name))
+        elif isinstance(node, ast.AnnAssign) and isinstance(node.target, ast.Name):
+            defined.add(node.target.id)
+        elif isinstance(node, (ast.Import, ast.ImportFrom)):
+            defined.update((a.asname or a.name).split(".")[0] for a in node.names)
+    missing = [name for name in entrypoints if name not in defined]
+    return [f"the module does not define: {', '.join(missing)}"] if missing else []

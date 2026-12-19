@@ -151,7 +151,10 @@ if S.phase == "review":
     tab_code.code(p["code"], language="python")
     tab_tests.code(p["tests"], language="python")
     tab_diff.code(p["diff_from_first_draft"] or "(no changes)", language="diff")
-    tab_sec.table(p["findings"]) if p["findings"] else tab_sec.success("No findings")
+    if p["findings"]:
+        tab_sec.table(p["findings"])
+    else:
+        tab_sec.success("No findings")
     feedback = st.text_area("Feedback (used only if you request a revision)")
     a, b, c = st.columns(3)
     decision = None
@@ -168,7 +171,11 @@ if S.phase == "review":
 # ---------------------------------------------------------------- final result
 if S.phase == "done":
     final = S.final
-    (st.success if final["status"] == "PASSED" else st.error)(f"Status: {final['status']}  |  files in `{final['output_dir']}`")
+    banner = f"Status: {final['status']}  |  files in `{final['output_dir']}`"
+    if final["status"] == "PASSED":
+        st.success(banner)
+    else:
+        st.error(banner)
     out_dir = Path(final["output_dir"])
     try:
         meta = json.loads((out_dir / "run.json").read_text(encoding="utf-8"))

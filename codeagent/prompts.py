@@ -89,13 +89,23 @@ def tests_user(spec: Spec, previous: str | None = None, problems: list[str] | No
     return text
 
 
-def code_user(spec: Spec, test_names: list[str]) -> str:
-    return (
+def code_user(
+    spec: Spec, test_names: list[str], previous: str | None = None, problems: list[str] | None = None
+) -> str:
+    text = (
         f"Specification:\n{format_spec(spec)}\n\n"
         f"A hidden pytest suite will check your code. Its test names (bodies are not shown):\n"
         + "\n".join(f"- {n}" for n in test_names)
         + "\n\nWrite solution.py."
     )
+    if problems:
+        text += (
+            "\n\nYour previous answer was unusable: " + "; ".join(problems)
+            + ". Reply with the COMPLETE solution.py inside one ```python code block."
+        )
+        if previous and previous.strip():
+            text += f"\n\nPrevious answer:\n```python\n{previous}\n```"
+    return text
 
 
 def diagnose_user(spec: Spec, code: str, tests: str, category: str, evidence: str) -> str:
