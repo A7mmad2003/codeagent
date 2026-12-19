@@ -6,9 +6,8 @@ Project 9 of the **Advanced AI** course: *an agent that analyzes a problem, gene
 
 ## Demo
 
-<video controls width="100%">
-  <source src="https://raw.githubusercontent.com/A7mmad2003/codeagent/main/docs/demo.mp4" type="video/mp4">
-</video>
+
+https://github.com/user-attachments/assets/ed68c3ff-2d4f-4fc0-a774-9e803662198e
 
 [Open or download the demo video](docs/demo.mp4).
 
