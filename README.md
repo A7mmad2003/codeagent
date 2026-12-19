@@ -1,220 +1,211 @@
-# CodeAgent - an AI programming assistant that tests and security-checks its own code
+# CodeAgent
 
-> *AI-generated code that has been tested and security-scanned before you see it.*
+**A Python coding agent that generates a solution, tests it in Docker, scans it with Bandit, and can repair it before human approval.**
 
-Project 9 of the **Advanced AI** course: *an agent that analyzes a problem, generates code, runs tests and proposes corrections.* Built with **LangGraph**, an LLM (Groq), and Python tools (pytest, Bandit, Docker).
+Course project: *Advanced AI — Project 9: an agent that analyzes a problem, generates code, runs tests, and proposes corrections.*
 
 ## Demo
 
-<video controls width="100%">
-  <source src="https://raw.githubusercontent.com/A7mmad2003/codeagent/main/docs/demo.mp4" type="video/mp4">
-</video>
+https://github.com/user-attachments/assets/ed68c3ff-2d4f-4fc0-a774-9e803662198e
 
-[Open or download the demo video](docs/demo.mp4).
+## What it does
 
-## 1. Description and objectives
+Give CodeAgent a Python programming task in plain language. It turns the request into a structured specification, generates tests in a separate model call, generates an implementation, and verifies it. If verification fails, it diagnoses the result and can patch the code or tests before trying again. You can optionally review the result, request a revision, or abort. Each run saves the code, tests, and a report.
 
-You describe a programming task in plain language. The agent:
+The project focuses on function- and class-sized Python tasks. It is not intended to generate complete applications or install arbitrary dependencies.
 
-1. **analyzes** it into a structured specification,
-2. **writes a pytest suite from the specification alone**, then **writes the solution**,
-3. **runs the tests in an isolated Docker container** and **scans the code with Bandit**,
-4. if anything fails, **diagnoses** the cause, **patches** the code, and re-runs, within a bounded loop,
-5. optionally asks a **human to approve** the result (or send it back with feedback),
-6. delivers `solution.py`, `test_solution.py` and a Markdown **run report** (attempts, errors, diffs, security findings).
+### Objectives
 
-**Objectives**
+- Turn a natural-language programming request into an explicit, structured specification.
+- Generate tests separately from the implementation, then verify the implementation against those tests.
+- Use test and security results to guide a bounded repair loop instead of returning unverified code.
+- Keep human approval optional and preserve run artifacts so a result can be reviewed.
 
-- Show a real agent loop (observe results, decide, act), not a one-shot prompt.
-- Never trust generated code: it only ever runs inside a locked-down container, and it is security-scanned before delivery.
-- Keep every run explainable and reproducible from its report.
-
-## 2. Architecture
+## Workflow
 
 ```mermaid
 flowchart TD
-    START([task]) --> analyze["<b>analyze</b><br/>task to structured spec"]
-    analyze --> gen_tests["<b>generate_tests</b><br/>separate LLM call, sees the spec only"]
-    gen_tests --> gen_code["<b>generate_code</b><br/>sees spec + test names only"]
-    gen_code --> verify["<b>verify</b><br/>syntax check, Bandit scan,<br/>pytest in Docker sandbox"]
-    verify -->|"tests pass and no blocking finding"| approval{human approval<br/>enabled?}
-    verify -->|"fail, attempts left"| diagnose["<b>diagnose</b><br/>classify failure + root cause"]
-    verify -->|"attempt limit reached"| report
-    diagnose --> fix["<b>fix</b><br/>patch code (or tests) + keep diff"]
-    fix --> verify
-    approval -->|no| report
-    approval -->|yes| review["<b>human_review</b><br/>LangGraph interrupt"]
-    review -->|approve| report
-    review -->|"revise + feedback"| diagnose
-    review -->|abort| report
-    report["<b>report</b><br/>solution.py, test_solution.py,<br/>report.md, run.json"] --> END([done])
+    A[Task] --> B[Analyze task into a specification]
+    B --> C[Generate pytest tests from the specification]
+    C --> D[Generate solution from specification and test names]
+    D --> E[Verify: syntax, Bandit, Docker pytest]
+    E -->|Pass| F{Approval enabled?}
+    F -->|No| H[Write report]
+    F -->|Yes| G[Human review]
+    E -->|Failure and attempts remain| I[Diagnose failure]
+    I --> J[Patch code or tests]
+    J --> E
+    E -->|Attempt limit reached| H
+    G -->|Approve or abort| H
+    G -->|Revise with feedback| I
+    H --> K[Save artifacts]
 ```
 
-`python -m codeagent graph` prints the exact Mermaid diagram generated from the compiled LangGraph.
-
-### Nodes
-
-| Node | What it does | Uses LLM? |
-|---|---|---|
-| `analyze` | Turns the task into a Pydantic `Spec` (entrypoints, signatures, requirements, edge cases). Open details are decided explicitly so tests and code agree. | yes (JSON) |
-| `generate_tests` | Writes the pytest suite **from the spec only**, in a separate call, so tests cannot mirror bugs of the solution. A quality gate (AST) checks imports, test count and assertions and re-asks if needed. | yes |
-| `generate_code` | Writes `solution.py` from the spec and the *names* of the tests. | yes |
-| `verify` | `ast` syntax check, Bandit scan (host, static), then `pytest` in the sandbox. Computes pass / retry / give up. | no |
-| `diagnose` | Classifies the failure **in code** (syntax, timeout, runtime, assertion, security). Syntax and security cases are fully deterministic; the rest use one small LLM call for root cause and *which file is wrong* (code or tests). | partly |
-| `fix` | Rewrites the one file named by the diagnosis, stores a unified diff. Guard: a test edit is **rejected** if it removes tests or assertions. If the same failure repeats, the prompt demands a different approach. | yes |
-| `human_review` | Pauses the graph with `interrupt()`; resume with approve / revise (feedback re-enters the loop) / abort. | no |
-| `report` | Writes all outputs to `outputs/<timestamp>_<task>/`. | no |
-
-The only decision logic is two routing functions in `codeagent/graph.py`.
-
-### Shared state
-`task, spec, tests, code, exec_result, findings, blocking, diagnosis, attempt, max_attempts, cycle, test_edits, review_rounds, human_feedback, history, notes, status`. All values are plain JSON types, so checkpoints and `run.json` stay simple. Final `status` is `PASSED`, `FAILED_MAX_ATTEMPTS` or `REJECTED_BY_HUMAN`.
-
-### Technologies
-
-| Concern | Choice |
+| Stage | Responsibility |
 |---|---|
-| Orchestration | LangGraph (state machine, conditional edges, checkpointer, `interrupt`) |
-| LLM | Groq cloud API behind a small provider interface (`BaseLLM`), so other providers can be registered |
-| Structured output | Pydantic schemas in the prompt + JSON mode + validate-and-retry; code is read from fenced blocks |
-| Sandbox | Docker via the Docker SDK (files copied in with the API, no bind mounts) |
-| Testing / quality | pytest, pytest-timeout, AST-based test-quality checks |
-| Security scan | Bandit (`--ignore-nosec`) with a severity policy |
-| Interfaces | CLI (Rich) and Streamlit |
+| `analyze` | Produces a structured specification with entrypoints, requirements, and edge cases. |
+| `generate_tests` | Makes a separate LLM call using the specification, then checks the test file’s syntax, imports, test count, and assertions. |
+| `generate_code` | Generates the implementation from the specification and test names, not the test bodies. |
+| `verify` | Checks syntax, runs Bandit on the solution, and executes pytest in the configured sandbox. |
+| `diagnose` / `fix` | Classifies failures; where needed, uses the LLM to identify a root cause and patch either code or tests. Changes are recorded as diffs. |
+| `human_review` | Optionally pauses the graph for approval, feedback and revision, or abort. |
+| `report` | Saves `solution.py`, `test_solution.py`, `report.md`, and `run.json`. |
 
-## 3. Security model
+The graph is implemented in LangGraph. State transitions and retry/approval routing are defined in `codeagent/graph.py`.
 
-Generated code is **untrusted**. It never runs on the host in the default configuration.
+## Technology
 
-**Per run, the container has:** no network, read-only root filesystem, a tmpfs work dir, non-root user (uid 1000), all Linux capabilities dropped, `no-new-privileges`, memory (256 MB), CPU (1) and PID limits, a per-test timeout, an in-container `timeout`, and a host-side watchdog that kills the container. It is destroyed after every run.
+- **Orchestration:** LangGraph
+- **Model API:** Groq, behind a small provider interface
+- **Structured data:** Pydantic
+- **Execution:** Docker SDK, pytest, and pytest-timeout
+- **Static security analysis:** Bandit
+- **Interfaces:** Streamlit and a Rich-based CLI
 
-**Why no silent fallback:** if Docker is unreachable the agent stops with a clear error. The `subprocess` backend exists only for development (`--sandbox subprocess`) and is labelled as not isolated.
+## Security model and boundaries
 
-**Bandit policy:** HIGH severity always blocks; MEDIUM blocks when confidence is MEDIUM or HIGH; LOW is reported only. `# nosec` comments are ignored (`--ignore-nosec`), so the model cannot "fix" a finding by silencing it. The scan runs on the solution only (tests would trigger `assert` warnings everywhere) and is static: nothing is executed by Bandit.
+Generated code is untrusted. With the default Docker backend, each test run uses a container with network access disabled, a read-only root filesystem, a temporary writable work directory, a non-root user, dropped Linux capabilities, and `no-new-privileges`. The configured defaults include 256 MiB of memory, 1 CPU, a 128-process limit, a 30-second whole-run timeout, and a 10-second per-test timeout. The container is removed after the run. The sandbox image is built automatically on first use. Files are passed to the container without host bind mounts. These controls reduce risk; Docker is not a guarantee against every container escape or host-level issue.
 
-**Anti-cheating for tests:** tests come from the spec alone; fixes may not delete tests or assertions; the number of test edits per run is capped; the report shows every diff.
+Bandit scans the generated solution on the host; it does not execute the code. HIGH findings block delivery. MEDIUM findings block when confidence is MEDIUM or HIGH. LOW findings are reported but do not block by default. The scan is a heuristic, not a guarantee that code is safe.
 
-## 4. Installation
+The `subprocess` backend is available for development and tests, but it runs code on the host and is **not a security boundary**. Do not use it for untrusted generated code. If Docker is unavailable, the default backend reports an error rather than silently switching to subprocess.
 
-Requirements: Python 3.10+, Docker (Docker Desktop on Windows, with WSL integration if you use WSL), and a [Groq API key](https://console.groq.com).
+The test-edit guard rejects edits that reduce the number of test functions or assertion constructs. This is a useful safeguard, not proof that a test suite has not been weakened semantically. Generated tests can also reflect an incorrect interpretation of a task; review the specification and results.
 
-It works the same on **native Windows (PowerShell)** and **WSL/Linux**. The Docker runner talks to the Docker daemon through its API and passes no host paths, so there are no path-translation issues.
+## Installation
+
+### Tested environment
+
+The verified setup is **WSL2 with Ubuntu, Docker Desktop integration, and Python 3.14**. Native Windows has not been tested. The package declares Python 3.10 or newer, but the verified environment listed here is the one used for this project’s checks.
+
+You need Docker Desktop running with integration enabled for your WSL distribution, plus a Groq API key. Keep the project in the WSL Linux filesystem (for example, `~/codeagent-project`) rather than under `/mnt/c`.
+
+### Install from the project root
+
+The project root is the directory containing `pyproject.toml`.
 
 ```bash
-git clone <your-repo-url> codeagent && cd codeagent
+git clone https://github.com/A7mmad2003/codeagent.git
+cd codeagent
 
-# Linux / WSL / macOS
-python3 -m venv .venv && source .venv/bin/activate
-# Windows PowerShell
-#   py -m venv .venv ; .venv\Scripts\Activate.ps1
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install --upgrade pip
+python -m pip install -e ".[ui]"
 
-pip install -e ".[ui]"
-
-cp .env.example .env          # Windows: copy .env.example .env
-# edit .env: set GROQ_API_KEY
-
-python -m codeagent models    # lists the models your key can use
-# edit .env: set LLM_MODEL=<one of them>
-
-python -m codeagent doctor --ping   # checks key, model, Docker, Bandit, LLM connectivity
+cp .env.example .env
 ```
 
-The sandbox image (`python:3.12-slim` + pytest) is built automatically on first run.
+Edit `.env` and set your own values:
 
-## 5. Usage
+```dotenv
+GROQ_API_KEY=your_groq_api_key
+LLM_MODEL=your_available_model_id
+```
+
+Do not commit `.env` or share its contents. Model availability can change; list models available to your account with:
 
 ```bash
-# one of the bundled examples
+python -m codeagent models
+```
+
+Then check the local setup and, if desired, test the Groq connection:
+
+```bash
+python -m codeagent doctor
+python -m codeagent doctor --ping
+```
+
+`doctor --ping` makes a real model request. The first run using Docker builds the sandbox image, which can take longer than later runs.
+
+## Usage
+
+Run a bundled example:
+
+```bash
 python -m codeagent run --example calc_expression
+```
 
-# your own task
+Run a custom task:
+
+```bash
 python -m codeagent run "Write a function that validates IPv4 addresses"
+```
 
-# ask for human approval before delivery
+Request human approval before delivery:
+
+```bash
 python -m codeagent run --example lru_cache --approve
+```
 
-# web UI
+Launch the Streamlit interface:
+
+```bash
 streamlit run codeagent/ui/streamlit_app.py
 ```
 
-Useful flags: `--model`, `--max-attempts N`, `--sandbox docker|subprocess`, `--no-security`, `--secure-prompt`, `--output DIR`. All settings can also be set in `.env` (see `.env.example`).
+The UI lets you select an available model, choose an example or enter a task, configure the attempt limit and sandbox, and review the generated code, tests, findings, and changes. Model listing requires a working API key. The subprocess option is marked as not isolated.
 
-Each run writes `outputs/<timestamp>_<task>/` containing `solution.py`, `test_solution.py`, `report.md`, `run.json`.
-
-### Demo scenarios
-
-| # | Command | What it shows |
-|---|---|---|
-| 1 | `run --example palindrome` | passes on the first attempt |
-| 2 | `run --example merge_intervals` | tests fail, the agent diagnoses and repairs |
-| 3 | `run --example calc_expression` or `password_hashing` | generated code uses `eval` / a weak hash, Bandit blocks it, the agent rewrites it safely |
-| 4 | `run --example topological_sort --max-attempts 1` | retry limit reached, clear failure report |
-| 5 | `run --example lru_cache --approve` | reject with feedback, the agent revises |
-
-*Screenshots: add them under `docs/` and link them here.*
-
-## 6. Evaluation
-
-A small, honest evidence table instead of a full benchmark: 10 tasks, run once as a **one-shot baseline** (single attempt, no repair loop) and once with the **agent loop**.
+Useful CLI commands:
 
 ```bash
-python -m codeagent bench --baseline     # one attempt per task
-python -m codeagent bench                # full agent loop
+python -m codeagent examples   # list bundled tasks
+python -m codeagent graph      # print the workflow as Mermaid
+python -m codeagent models     # list chat-capable models for your account
 ```
 
-Results are written to `outputs/bench_*.md`. Paste them here:
+The `run` command also accepts options such as `--model`, `--max-attempts`, `--sandbox docker|subprocess`, `--no-security`, `--secure-prompt`, and `--output`. See `python -m codeagent run --help` for the complete options.
 
-| Mode | Tasks passed |
-|---|---|
-| One-shot baseline | _fill in_ / 10 |
-| Agent loop | _fill in_ / 10 |
+Each run writes to `outputs/<timestamp>_<task>/`:
 
-_Paste the per-task table from `outputs/bench_agent_*.md` here._ Results depend on the model and vary between runs.
+- `solution.py` — generated implementation
+- `test_solution.py` — generated pytest suite
+- `report.md` — readable run summary, attempts, findings, and diffs
+- `run.json` — serialized run state and metadata
 
-## 7. Project structure
+## Testing without Groq calls
 
-```
-codeagent/
-  graph.py          LangGraph wiring + the two routing functions
-  state.py          AgentState
-  models.py         Pydantic models (Spec, ExecResult, Finding, Diagnosis)
-  nodes/            analyze/tests/code, verify, diagnose+fix, human_review, report
-  llm/              BaseLLM, Groq provider, provider registry, JSON/code extraction
-  sandbox/          Runner interface, DockerRunner, SubprocessRunner, Dockerfile
-  security/         Scanner interface, Bandit scanner, severity policy
-  quality.py        AST checks for generated tests, weakening guard, diffs
-  prompts.py        every prompt in one file
-  runner.py         streams the graph, handles interrupts
-  cli.py            run | bench | models | doctor | examples | graph
-  ui/               Streamlit app
-examples/tasks.json 10 example tasks
-tests/              tests of the agent itself (scripted fake LLM, no API needed)
-```
-
-## 8. Extending
-
-- **New LLM provider:** subclass `BaseLLM` (one `_chat` method) and call `register_provider("name", factory)`.
-- **New scanner (e.g. Semgrep):** implement `Scanner.scan(code) -> list[Finding]` and add it in `security/__init__.py`.
-- **New sandbox backend:** implement `Runner` and add it to `sandbox.BACKENDS`.
-- **New node:** write `fn(state, ctx) -> dict`, register it in `nodes/__init__.py`, wire it in `graph.py`.
-
-## 9. Tests of the agent itself
+The project includes automated tests and scripted tools for checks that do not require Groq API calls:
 
 ```bash
-pip install pytest
 python -m pytest -q
+python scripts/sandbox_check.py
+python scripts/dummy_llm.py run --example merge_intervals
+python scripts/dummy_llm.py run --example calc_expression --approve
+streamlit run scripts/dummy_ui.py
 ```
-The suite drives the real graph with a scripted fake LLM and the subprocess backend: first-try pass, self-repair, retry limit, repeated-failure detection, security block and fix, syntax error pre-check, test-weakening rejection, human approve / revise / abort, routing and output parsing.
 
-## 10. Limitations
+The test suite uses a scripted fake LLM for graph behavior. `sandbox_check.py` exercises the Docker sandbox and therefore requires Docker. `dummy_llm.py` and `dummy_ui.py` replay scripted responses without using Groq; the dummy model only supports `merge_intervals` and `calc_expression`.
 
-- Python only, single-file standard-library solutions of function or class size; not whole applications.
-- LLM output varies; a weak model may exhaust the attempts. The report always says what happened.
-- Generated tests can still encode a wrong interpretation of the task. The spec step states assumptions explicitly, and the human review is the final check.
-- Bandit is a heuristic scanner: it misses some issues and can raise false positives.
-- With a cloud LLM, task text and generated code are sent to the provider.
-- Free-tier API limits apply; the client retries with backoff when rate-limited.
+On the verified WSL2 setup, `python -m pytest -q` completed with **35 passed**. The Docker sandbox check completed with **ALL GOOD**. These checks do not replace testing with a real model, and model output can vary from run to run.
 
-## 11. Future work
+## Project structure
 
-Multi-file projects and dependency installation through a pre-approved wheel cache, Semgrep as a second scanner, multiple languages, test-coverage thresholds and mutation testing to measure test strength, spec-clarification questions at intake, CI pipeline, tracing with Langfuse or LangSmith.
+```text
+codeagent/
+  graph.py              LangGraph construction and routing
+  state.py              Shared graph state
+  models.py             Pydantic schemas
+  nodes/                Generation, verification, repair, review, and reporting
+  llm/                  Provider interface, Groq client, model catalog, parsers
+  sandbox/              Docker and subprocess runners, pytest output parsing
+  security/              Scanner interface, Bandit integration, policy
+  ui/                   Streamlit application
+  cli.py                Command-line interface
+  prompts.py             LLM prompts
+  quality.py             Syntax, test-quality, weakening, and diff helpers
+examples/tasks.json      Bundled programming tasks
+scripts/                 Offline dummy model, probes, and sandbox checks
+tests/                   Tests for the agent
+```
+
+## Limitations
+
+- Python only; intended for single-file, standard-library programming tasks, not whole applications.
+- Results depend on the selected model. A run may need repairs or may reach its configured attempt limit.
+- A passing generated test suite does not prove correctness for every interpretation or input.
+- Bandit can miss security issues and can report false positives.
+- When using Groq, task text and generated code are sent to the model provider.
+- WSL2 with Docker Desktop is the tested environment; native Windows has not been verified.
+- Dependency ranges are declared in `pyproject.toml`; the project does not include a dependency lockfile.
+- No benchmark comparison is reported here. Model behavior and API availability may change.
