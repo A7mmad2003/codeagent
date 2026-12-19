@@ -4,8 +4,13 @@
 
 Project 9 of the **Advanced AI** course: *an agent that analyzes a problem, generates code, runs tests and proposes corrections.* Built with **LangGraph**, an LLM (Groq), and Python tools (pytest, Bandit, Docker).
 
-<!-- Add a screenshot or GIF here: docs/demo.gif -->
-<!-- Demo video: <link> -->
+## Demo
+
+<video controls width="100%">
+  <source src="https://raw.githubusercontent.com/A7mmad2003/codeagent/main/docs/demo.mp4" type="video/mp4">
+</video>
+
+[Open or download the demo video](docs/demo.mp4).
 
 ## 1. Description and objectives
 
