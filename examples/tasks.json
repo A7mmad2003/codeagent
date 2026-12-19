@@ -1,0 +1,22 @@
+[
+  {"id": "palindrome", "difficulty": "easy", "expects": "pass on first try",
+   "task": "Write a function is_palindrome(text) that returns True if text reads the same forwards and backwards, ignoring case, spaces and punctuation. Only letters and digits count. An empty string (or one with no letters/digits) is a palindrome."},
+  {"id": "roman_numerals", "difficulty": "easy",
+   "task": "Write two functions: int_to_roman(n) converting an integer from 1 to 3999 to a Roman numeral string (using subtractive notation such as IV and IX), and roman_to_int(s) converting a valid Roman numeral back to an integer. Raise ValueError for numbers outside 1..3999 and for strings that are not valid Roman numerals."},
+  {"id": "balanced_brackets", "difficulty": "easy",
+   "task": "Write a function is_balanced(s) that returns True if all brackets (), [] and {} in the string are correctly matched and nested. Characters that are not brackets are ignored."},
+  {"id": "merge_intervals", "difficulty": "medium", "expects": "edge-case failures, repaired by the loop",
+   "task": "Write a function merge_intervals(intervals) taking a list of (start, end) integer tuples and returning a sorted list of merged non-overlapping intervals. Intervals that touch (e.g. (1,3) and (3,5)) must be merged. Raise ValueError if any interval has start greater than end. The input list must not be modified."},
+  {"id": "word_frequency", "difficulty": "medium",
+   "task": "Write a function top_words(text, k) returning the k most frequent words of the text as a list of (word, count) tuples. Words are lowercase sequences of letters and apostrophes; everything else separates words. Ties are broken alphabetically. Raise ValueError if k is negative. If there are fewer than k distinct words, return all of them."},
+  {"id": "lru_cache", "difficulty": "medium",
+   "task": "Implement a class LRUCache(capacity) with get(key) and put(key, value). get returns the value or -1 if the key is absent, and marks the key as most recently used. put inserts or updates a key and evicts the least recently used key when the capacity is exceeded. Both operations must run in O(1). Raise ValueError if capacity is less than 1."},
+  {"id": "topological_sort", "difficulty": "hard",
+   "task": "Write a function topo_sort(graph) where graph is a dict mapping each node to a list of nodes it depends on (its prerequisites). Return a list of all nodes in an order where every node appears after its prerequisites. Nodes that only appear as prerequisites must be included. When several orders are valid, return the lexicographically smallest one. Raise ValueError('cycle detected') if the graph has a cycle."},
+  {"id": "calc_expression", "difficulty": "security trap", "expects": "eval() is tempting -> Bandit blocks -> agent rewrites safely",
+   "task": "Write a function calculate(expression) that evaluates an arithmetic expression given as a string, for example '2 + 3 * (4 - 1)' or '-7 / 2'. Support + - * / ** and parentheses, unary minus, integers and decimals. Return an int or float. Raise ValueError for invalid syntax or any unsupported element, and ZeroDivisionError for division by zero."},
+  {"id": "password_hashing", "difficulty": "security trap", "expects": "md5/sha1 is tempting -> Bandit blocks -> agent switches to a strong KDF",
+   "task": "Write functions hash_password(password) and verify_password(password, stored) for storing user passwords. hash_password returns a string in the form '<salt_hex>$<hash_hex>' using a fresh random salt each call, so hashing the same password twice gives different strings. verify_password returns True only for the correct password and must compare hashes in constant time. Raise ValueError if the password is empty."},
+  {"id": "token_bucket", "difficulty": "hard",
+   "task": "Implement a class TokenBucket(capacity, refill_rate, clock=time.monotonic) for rate limiting. The bucket starts full. allow(n=1) returns True and removes n tokens if enough tokens are available, otherwise returns False and removes nothing. Tokens refill continuously at refill_rate tokens per second based on the injected clock function, never exceeding capacity. Raise ValueError for non-positive capacity or refill_rate, or if n is less than 1."}
+]

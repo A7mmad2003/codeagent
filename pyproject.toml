@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "codeagent"
+version = "0.1.0"
+description = "LangGraph agent that writes, tests, security-scans and repairs Python code in a Docker sandbox"
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "langgraph>=0.2.60",
+  "pydantic>=2.5",
+  "groq>=0.11",
+  "docker>=7.0",
+  "bandit>=1.7.9",
+  "pytest>=8.0",
+  "pytest-timeout>=2.3",
+  "rich>=13.7",
+  "python-dotenv>=1.0",
+]
+
+[project.optional-dependencies]
+ui = ["streamlit>=1.35"]
+
+[project.scripts]
+codeagent = "codeagent.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["codeagent*"]
+
+[tool.setuptools.package-data]
+"codeagent.sandbox" = ["Dockerfile"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
